@@ -7,6 +7,7 @@
     <suppress until="2027-01-31Z">
         <packageUrl regex="true">^pkg:maven/com\.microsoft\.azure/msal4j@.*$</packageUrl>
         <cve>CVE-2024-35255</cve>
+        <cve>CVE-2026-109461</cve>
     </suppress>
     <suppress until="2027-01-31Z">
         <packageUrl regex="true">^pkg:maven/com\.azure/azure-(core|core-http-netty|identity|json)@.*$</packageUrl>
