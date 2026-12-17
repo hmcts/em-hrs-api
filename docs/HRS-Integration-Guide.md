@@ -192,9 +192,11 @@ CVP filenames encode metadata and are parsed by the ingestor at ingestion time. 
 
 The parsed fields are: **service code**, **location code**, **case ID/reference**, **recording date/time** (with timezone), **segment number**.
 
+> **Note:** The CVP filename format is expected to change — a different naming format will be used in future, and the ingestor's parser will be updated accordingly. Treat the formats above as the current convention, not a stable contract.
+
 ### 4.3 Searching / Looking Up Recordings
 
-**HRS does not expose a search REST endpoint.** There is no `/search` or `/hearing-recordings?caseRef=...` route.
+**HRS does not expose a search REST endpoint.** There is no `/search` or `/hearing-recordings?caseRef=...` route. Of the stored fields, the only lookup keys reachable via existing endpoints are `recordingId` (UUID, via CCD) and `folder` + `filename` — `caseRef`, `hearingLocationCode`, and `serviceCode` are stored but cannot be queried over HTTP.
 
 The intended lookup flow via CCD is:
 1. A user opens a CCD case in XUI.
@@ -205,6 +207,108 @@ The intended lookup flow via CCD is:
 **For server-to-server access**, the most viable paths are:
 - **Path A — via CCD:** Retrieve the HRS `recordingId` (UUID) from CCD case data, then call the download endpoint with a system user that has `caseworker-hrs-searcher`.
 - **Path B — via folder:** If you know the folder name (`audiostream{roomNumber}`), call `GET /folders/{name}` (S2S + IDAM, like all other authenticated endpoints) to list filenames, then construct the download URL using the filename and a `recordingId` obtained from CCD.
+
+### 4.4 CCD Case Data
+
+Recordings are stored in CCD under jurisdiction `HRS`, case type `HearingRecordings`. em-hrs-api creates a case via the `createCase` event — an example payload is shown below. Field-name mapping notes:
+
+- HRS `caseRef` is stored in CCD as **`recordingReference`**.
+- `fileSize` is converted **bytes → MB** before being sent to CCD (unlike the `fileSizeMb` column in the HRS DB, which holds bytes).
+- `document_url` / `document_binary_url` point back at the **em-hrs-api download endpoint**, not blob storage — so XUI streams through HRS.
+- `recipientEmailAddress` is **not populated by HRS** — it is set in XUI when a caseworker shares, and HRS reads it during `POST /sharees`.
+- `caseAccessCategory` (e.g. `HRS:PR`) is part of **new development in progress** — it supports CCD role-based access control, intended to replace the current IDAM-role-based checks.
+
+Example `createCase` payload sent to CCD (raw wire format — each field is wrapped in `_value`/`_children`):
+
+```json
+{
+  "event": {
+    "id": "createCase"
+  },
+  "data": {
+    "_children": {
+      "hearingSource": {
+        "_value": "CVP"
+      },
+      "hearingRoomRef": {
+        "_value": "London"
+      },
+      "recordingDate": {
+        "_value": "2020-11-04"
+      },
+      "recordingTimeOfDay": {
+        "_value": "PM"
+      },
+      "serviceCode": {
+        "_value": "PROBATE"
+      },
+      "jurisdictionCode": {
+        "_value": "HRS"
+      },
+      "courtLocationCode": {
+        "_value": "0123"
+      },
+      "recordingReference": {
+        "_value": "FUNCTEST_2026-11-17---17-11-29---766"
+      },
+      "recipientEmailAddress": {},
+      "recordingFiles": {
+        "_children": [
+          {
+            "_children": {
+              "value": {
+                "_children": {
+                  "documentLink": {
+                    "_children": {
+                      "document_url": {
+                        "_value": "https://em-hrs-api-pr-3317.preview.platform.hmcts.net/hearing-recordings/0ea979b4-a7ba-493f-9e10-f86a8b9a70f3/file/audiostream20261117/HRS-0123-FUNCTEST_2026-11-17---17-11-29---766_2020-11-04-14.56.32.819-UTC_0.mp4"
+                      },
+                      "document_binary_url": {
+                        "_value": "https://em-hrs-api-pr-3317.preview.platform.hmcts.net/hearing-recordings/0ea979b4-a7ba-493f-9e10-f86a8b9a70f3/file/audiostream20261117/HRS-0123-FUNCTEST_2026-11-17---17-11-29---766_2020-11-04-14.56.32.819-UTC_0.mp4"
+                      },
+                      "document_filename": {
+                        "_value": "audiostream20261117/HRS-0123-FUNCTEST_2026-11-17---17-11-29---766_2020-11-04-14.56.32.819-UTC_0.mp4"
+                      }
+                    },
+                    "_nodeFactory": {}
+                  },
+                  "segmentNo": {
+                    "_value": "0"
+                  },
+                  "fileSize": {
+                    "_value": "191.425671"
+                  }
+                },
+                "_nodeFactory": {}
+              }
+            },
+            "_nodeFactory": {}
+          }
+        ],
+        "_nodeFactory": {}
+      },
+      "caseAccessCategory": {
+        "_value": "HRS:PR"
+      },
+      "TTL": {
+        "_children": {
+          "Suspended": {
+            "_value": "No"
+          },
+          "SystemTTL": {
+            "_value": "2040-11-04"
+          },
+          "OverrideTTL": {}
+        },
+        "_nodeFactory": {}
+      }
+    },
+    "_nodeFactory": {}
+  },
+  "eventToken": "eyJhbGciOiJIUzI1NiJ9..,xxxx",
+  "ignoreWarning": false
+}
+```
 
 ---
 
@@ -227,8 +331,8 @@ This model suits server-to-server use: an integrating service requests the recor
 | **Container format** | MP4 (`.mp4`) — set by CVP |
 | **Source** | CVP (Crown Court Video Platform) Azure Blob Storage |
 | **Segments** | Long hearings are split into multiple segments. Each segment is a separate file. |
-| **File sizes** | Stored as `fileSizeMb` (Long). Typical CVP recordings range from tens of MB (short hearings) to several hundred MB per segment for all-day hearings. No hard cap is enforced by HRS itself. |
-| **Recording length** | Stored as `recordingLengthMins` per segment. |
+| **File sizes** | Stored as `fileSizeMb` (Long) — the value is in **bytes** (misleading column name). Typical CVP recordings range from tens of MB (short hearings) to several hundred MB per segment for all-day hearings. No hard cap is enforced by HRS itself. |
+| **Recording length** | `recordingLengthMins` column exists per segment but is **never populated** (always `null`). |
 
 ### 5.3 Retrieval Pattern (Server-to-Server)
 
