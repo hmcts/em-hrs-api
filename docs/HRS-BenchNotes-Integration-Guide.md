@@ -39,14 +39,14 @@ Base URL pattern (internal DNS):
 - **AAT:** `http://em-hrs-api-aat.service.core-compute-aat.internal`
 - **Production:** `http://em-hrs-api-prod.service.core-compute-prod.internal`
 
-A Swagger UI is available at `/swagger-ui/index.html` (no auth required — the path is excluded from all security filters via `webSecurityCustomizer`).
+A Swagger UI is available at `/swagger-ui/index.html` — e.g. `http://em-hrs-api-prod.service.core-compute-prod.internal/swagger-ui/index.html` (no auth required — the path is excluded from all security filters via `webSecurityCustomizer`).
 
 ### 2.1 Ingestion Endpoints (used by `em-hrs-ingestor` only)
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/folders/{name}` | S2S only | Returns list of filenames already ingested under a named folder. Used by the ingestor to avoid re-ingesting. |
-| `POST` | `/segments` | S2S only | Submits a new recording segment for ingestion. Accepted asynchronously (returns `202`). Returns `429` if the ingestion queue (capacity 1,000) is full. |
+| `GET` | `/folders/{name}` | S2S + IDAM | Returns list of filenames already ingested under a named folder. Used by the ingestor to avoid re-ingesting. |
+| `POST` | `/segments` | S2S + IDAM | Submits a new recording segment for ingestion. Accepted asynchronously (returns `202`). Returns `429` if the ingestion queue (capacity 1,000) is full. |
 
 **These endpoints are not intended for external callers.** They are used exclusively by `em-hrs-ingestor` (S2S name: `em_hrs_ingestor`).
 
@@ -155,9 +155,9 @@ The following metadata is stored per **recording** (one recording may have multi
 
 | Field | Type | Source | Notes |
 |---|---|---|---|
-| `caseRef` | String | Parsed from CVP filename | The court case reference (e.g. `AB12-0372-XY123`) |
-| `jurisdictionCode` | String | Parsed from CVP filename | Jurisdiction code (e.g. `CIVIL`) |
-| `serviceCode` | String | Parsed from CVP filename | Court service code (first 4 chars of filename, e.g. `AB12`) |
+| `caseRef` | String | Parsed from CVP filename | The court case reference (e.g. `HU-02785-2020`, `GN00NT095`) |
+| `jurisdictionCode` | String | — | **Not populated / not used.** The ingestor does not parse or send it. |
+| `serviceCode` | String | Parsed from CVP filename | Court service code — 3 letters + 1 digit at the start of the filename (e.g. `AAA1`, `ABC2`) |
 | `hearingLocationCode` | String | Parsed from CVP filename | Court location code (e.g. `372`, `266`) |
 | `hearingRoomRef` | String | Parsed from CVP filename / folder | Audio stream room number |
 | `hearingSource` | String | Ingestor | Always `CVP` for current recordings |
@@ -171,14 +171,14 @@ Per **segment**:
 
 | Field | Type | Notes |
 |---|---|---|
-| `filename` | String | Full path in blob storage, e.g. `audiostream123/AB12-0372-caseref_2024-01-15-10.00.00.000-GMT_1.mp4` |
+| `filename` | String | Full path in blob storage, e.g. `audiostream123/AAA1-0372-HU-02785-2020_2020-07-16-10.07.31.680-UTC_0.mp4` |
 | `fileExtension` | String | e.g. `mp4` |
-| `fileSizeMb` | Long | File size in MB |
+| `fileSizeMb` | Long | **Misleading name — the value is the blob size in bytes**, not MB |
 | `fileMd5Checksum` | String | MD5 of the blob |
-| `recordingLengthMins` | Integer | Length of this segment |
+| `recordingLengthMins` | Integer | **Never populated** — the ingestor does not send it, the column is always `null` |
 | `recordingSegment` | Integer | Segment index (0-based) |
-| `mimeType` | String | MIME type from blob storage |
-| `interpreter` | String | Interpreter flag if present in filename |
+| `mimeType` | String | Detected server-side by Apache Tika from the first 2 MB of blob content (not from blob metadata) |
+| `interpreter` | String | **Not populated / not used.** The ingestor does not parse or send it. |
 
 ### 4.2 Filename Format (CVP)
 
@@ -186,9 +186,9 @@ CVP filenames encode metadata and are parsed by the ingestor at ingestion time. 
 
 | Format | Example | Covers |
 |---|---|---|
-| Civil & Family / RCJ with location | `AB12-0372-CASEREF_2024-01-15-10.00.00.000-GMT_1` | Civil, Family, Royal Courts of Justice |
-| Tribunals / RCJ without location | `AB12-CASEREF_2024-01-15-10.00.00.000-GMT_1` | Tribunals, some RCJ rooms |
-| Minimal fallback | `CASEREF_2024-01-15-10.00.00.000-GMT_1` | Edge cases |
+| Civil & Family / RCJ with location | `AAA1-0372-HU-02785-2020_2020-07-16-10.07.31.680-UTC_0` | Civil, Family, Royal Courts of Justice |
+| Tribunals / RCJ without location | `AAA1-HU-01234-2018_2020-09-19-10.50.20.150-UTC_12` | Tribunals, some RCJ rooms |
+| Minimal fallback | `CASEREF_2020-07-16-10.07.31.680-UTC_0` | Edge cases |
 
 The parsed fields are: **service code**, **location code**, **case ID/reference**, **recording date/time** (with timezone), **segment number**.
 
@@ -204,7 +204,7 @@ The intended lookup flow via CCD is:
 
 **For server-to-server access** (BenchNotes use case), the most viable paths are:
 - **Path A — via CCD:** Retrieve the HRS `recordingId` (UUID) from CCD case data, then call the download endpoint with a system user that has `caseworker-hrs-searcher`.
-- **Path B — via folder:** If you know the folder name (`audiostream{roomNumber}`), call `GET /folders/{name}` (S2S only, no IDAM) to list filenames, then construct the download URL using the filename and a `recordingId` obtained from CCD.
+- **Path B — via folder:** If you know the folder name (`audiostream{roomNumber}`), call `GET /folders/{name}` (S2S + IDAM, like all other authenticated endpoints) to list filenames, then construct the download URL using the filename and a `recordingId` obtained from CCD.
 
 A dedicated search endpoint is not currently available. If BenchNotes requires lookups by case reference, jurisdiction, or hearing date without going via CCD, that would require a **new endpoint to be added to em-hrs-api**.
 
@@ -273,7 +273,7 @@ The ingestor is a **Kubernetes cron job that runs every 30 minutes in production
 
 1. Lists all CVP blob folders (looking back 2 days by default via `CVP_PROCESS_BACK_TO_DAY`).
 2. Calls `GET /folders/{name}` on em-hrs-api for each folder to get already-ingested filenames.
-3. Filters out already-ingested files, then POSTs up to 250 new segments to `/segments`.
+3. Filters out already-ingested files, then attempts up to 250 items (the cap counts *attempted* files, including ones that fail filename parsing or are skipped — not just successful POSTs to `/segments`).
 
 Because it is capped at 250 files per 30-minute run, the maximum ingestion rate in production is **~500 files/hour** (steady state). This is entirely internal and does not affect BenchNotes download capacity — but it does mean very large backlogs can take several runs to clear. The limit can be raised via the `MAX_FILES_TO_PROCESS` environment variable if needed.
 
