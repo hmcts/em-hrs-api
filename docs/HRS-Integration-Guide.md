@@ -206,8 +206,6 @@ The intended lookup flow via CCD is:
 - **Path A — via CCD:** Retrieve the HRS `recordingId` (UUID) from CCD case data, then call the download endpoint with a system user that has `caseworker-hrs-searcher`.
 - **Path B — via folder:** If you know the folder name (`audiostream{roomNumber}`), call `GET /folders/{name}` (S2S + IDAM, like all other authenticated endpoints) to list filenames, then construct the download URL using the filename and a `recordingId` obtained from CCD.
 
-A dedicated search endpoint is not currently available. If an integrating service requires lookups by case reference, jurisdiction, or hearing date without going via CCD, that would require a **new endpoint to be added to em-hrs-api**.
-
 ---
 
 ## 5. Recording Retrieval — Streaming
@@ -216,11 +214,9 @@ A dedicated search endpoint is not currently available. If an integrating servic
 
 HRS serves recordings via **direct HTTP streaming** — not signed URLs. The API proxies bytes from Azure Blob Storage directly to the HTTP response:
 
-- Files are streamed in **20 KB chunks**.
 - **HTTP Range requests are supported** (`Range: bytes=X-Y`), so a media player or video platform can request partial content (`206 Partial Content`) without downloading the whole file.
 - `Accept-Ranges: bytes` is set on all responses.
-- `Content-Disposition: attachment; filename={filename}` is set.
-- The MIME type is retrieved from the blob's metadata and set on `Content-Type`.
+- `Content-Disposition: attachment; filename={filename}` and `Content-Type` are set on the response.
 
 This model suits server-to-server use: an integrating service requests the recording URL with valid tokens, and the data streams directly to whatever storage or playback pipeline it manages — end users never need to download anything.
 
@@ -256,16 +252,15 @@ The download endpoints do not return a redirect or a pre-signed blob URL — the
 
 ### 6.1 Ingestion Queue Back-Pressure
 
-The `/segments` ingestion endpoint is protected by an in-memory `LinkedBlockingQueue` with a **capacity of 1,000 items**. When full, `POST /segments` returns `429 Too Many Requests`. This only affects the ingestor and is not relevant to download callers.
+The `/segments` ingestion endpoint is protected by an in-memory queue with a **capacity of 1,000 items**. When full, `POST /segments` returns `429 Too Many Requests`. This only affects the ingestor and is not relevant to download callers.
 
 ### 6.2 Download Load
 
-There is currently **no explicit rate limiting** on the download endpoints beyond what Azure infrastructure and the Spring thread pool impose. Load considerations:
+There is currently **no explicit rate limiting** on the download endpoints beyond what the underlying infrastructure imposes. Load considerations:
 
-- Each download request holds an HTTP thread for the duration of the stream. Large files (hundreds of MB) will occupy threads for seconds to minutes depending on the network path.
+- Each download request holds capacity for the duration of the stream. Large files (hundreds of MB) can take seconds to minutes depending on the network path.
 - The API is deployed with multiple replicas (typically 4 in production). CCD/XUI is currently the primary download caller.
 - Services adding bulk download workloads (e.g. automated processing of large volumes of hearings) **should be discussed with the HRS team** before going live, to assess whether horizontal scaling or throttling is needed.
-- The connection pool to PostgreSQL is capped at `MAX_POOL_SIZE` (default 25 connections per instance).
 
 ### 6.3 Ingestor Limits and Schedule
 
@@ -301,7 +296,6 @@ IDAM and S2S in AAT use the AAT endpoints:
 | S2S microservice registration | HMCTS Platform Engineering | Raise onboarding request; receive service name + TOTP secret |
 | S2S whitelist update on em-hrs-api | HRS team | HRS team adds your service name to `S2S_NAMES_WHITELIST` and deploys |
 | IDAM system user with `caseworker-hrs-searcher` | HMCTS IDAM / onboarding | Create service account; assign role |
-| `recordingId` lookup mechanism | HRS team + CCD team | Agree on how the service retrieves the HRS UUID (most likely via CCD case data or a new HRS search endpoint) |
-| Search endpoint (if required) | HRS team | New feature request — `GET /hearing-recordings?caseRef=...` or similar |
+| `recordingId` lookup mechanism | HRS team + CCD team | Agree on how the service retrieves the HRS UUID (most likely via CCD case data) |
 | Load capacity review | HRS team | Before bulk/automated access in production |
 | AAT access for testing | HMCTS network/VPN | Ensure your service is on HMCTS VPN or CFT network to reach internal DNS names |
