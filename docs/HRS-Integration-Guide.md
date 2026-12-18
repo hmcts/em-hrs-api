@@ -382,10 +382,11 @@ Because it is capped at 250 files per 30-minute run, the maximum ingestion rate 
 
 | Environment | Base URL (internal) | Notes |
 |---|---|---|
-| **AAT** (Acceptance/Test) | `http://em-hrs-api-aat.service.core-compute-aat.internal` | Standard non-production environment. The ingestor runs against an AAT CVP blob container. Test recordings are present. All HMCTS services have an AAT counterpart. |
+| **AAT** (Acceptance/Test) | `http://em-hrs-api-aat.service.core-compute-aat.internal` | em-hrs-api points at its own blob storage account (not CVP). Used primarily for functional tests in the pipeline. |
+| **Demo** | `http://em-hrs-api-demo.service.core-compute-demo.internal` | Connected to the **CVP sandbox** environment with **production-like connectivity** — managed identity and private endpoints for the blob storage connection. Useful for verifying integrations under prod-like auth. |
 | **Preview** | Per-PR: `http://em-hrs-api-{pr-number}.service.core-compute-preview.internal` | Temporary environments spun up per pull request. No persistent recordings. |
 
-For integration testing, **AAT** is the right environment. The ingestor in AAT continuously ingests from an AAT CVP storage account, so test recordings should be available as long as the CVP AAT storage is populated.
+For integration testing, **Demo** is the right environment — it connects to the CVP sandbox using production-like authentication (managed identity + private endpoints). **AAT** is mainly for pipeline functional testing and uses HRS's own blob storage account rather than CVP.
 
 IDAM and S2S in AAT use the AAT endpoints:
 - IDAM: `https://idam-web-public.aat.platform.hmcts.net/o`
