@@ -31,6 +31,10 @@ em-hrs-ingestor ──POST /segments──► em-hrs-api ──► PostgreSQL + 
                                               Authorised caller ──GET /hearing-recordings/...──► streamed MP4
 ```
 
+The full solution flow (including the VHO/caseworker search-and-share journey and the sharee download path) is shown below:
+
+![HRS solution flow — tactical](HRS_flow_diagram.png)
+
 ---
 
 ## 2. Public API Endpoints (em-hrs-api)
