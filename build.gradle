@@ -340,7 +340,7 @@ dependencies {
 
 //hmcts logging
   implementation group: 'com.github.hmcts.java-logging', name: 'logging', version: versions.reformLogging
-  implementation group: 'com.microsoft.azure', name: 'applicationinsights-core', version: '3.7.10'
+  implementation group: 'com.microsoft.azure', name: 'applicationinsights-core', version: '3.7.11'
 //gov notify email service
   implementation group: 'uk.gov.service.notify', name: 'notifications-java-client', version: '6.2.1-RELEASE'
 
