@@ -16,6 +16,8 @@ public interface ShareesRepository extends CrudRepository<HearingRecordingSharee
 
     List<HearingRecordingSharee> findByShareeEmailIgnoreCase(String shareeEmail);
 
+    boolean existsByShareeEmailIgnoreCaseAndHearingRecordingId(String shareeEmail, UUID hearingRecordingId);
+
     @Modifying
     @Query("""
             DELETE FROM HearingRecordingSharee hrs
