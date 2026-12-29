@@ -35,7 +35,6 @@ class PermissionEvaluatorImplTest {
     private static final String ALLOWED_ROLE = "caseworker-hrs";
     private static final String FORBIDDEN_ROLE = "citizen";
     private static final String TOKEN_VALUE = "token-value";
-    private static final String USER_EMAIL = "user@example.com";
     private static final UUID RECORDING_ID = UUID.randomUUID();
 
     @Mock
