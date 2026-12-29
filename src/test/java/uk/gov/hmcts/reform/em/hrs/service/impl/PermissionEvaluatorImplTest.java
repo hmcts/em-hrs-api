@@ -12,7 +12,6 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import uk.gov.hmcts.reform.em.hrs.domain.AuditActions;
 import uk.gov.hmcts.reform.em.hrs.domain.HearingRecording;
 import uk.gov.hmcts.reform.em.hrs.domain.HearingRecordingSegment;
-import uk.gov.hmcts.reform.em.hrs.domain.HearingRecordingSharee;
 import uk.gov.hmcts.reform.em.hrs.repository.ShareesRepository;
 import uk.gov.hmcts.reform.em.hrs.service.AuditEntryService;
 import uk.gov.hmcts.reform.em.hrs.service.SecurityService;
@@ -24,6 +23,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -35,7 +35,6 @@ class PermissionEvaluatorImplTest {
     private static final String ALLOWED_ROLE = "caseworker-hrs";
     private static final String FORBIDDEN_ROLE = "citizen";
     private static final String TOKEN_VALUE = "token-value";
-    private static final String USER_EMAIL = "user@example.com";
     private static final UUID RECORDING_ID = UUID.randomUUID();
 
     @Mock
@@ -110,13 +109,7 @@ class PermissionEvaluatorImplTest {
             .hearingRecording(recording)
             .build();
 
-        HearingRecordingSharee sharee = HearingRecordingSharee.builder()
-            .hearingRecording(recording)
-            .shareeEmail(USER_EMAIL)
-            .build();
-
-        when(securityService.getUserEmail("Bearer " + TOKEN_VALUE)).thenReturn(USER_EMAIL);
-        when(shareesRepository.findByShareeEmailIgnoreCase(USER_EMAIL)).thenReturn(List.of(sharee));
+        when(shareesRepository.existsByShareeEmailIgnoreCaseAndHearingRecordingId(any(), any())).thenReturn(true);
 
         boolean result = permissionEvaluator.hasPermission(authentication, segment, "READ");
 
@@ -134,9 +127,6 @@ class PermissionEvaluatorImplTest {
             .hearingRecording(recording)
             .build();
 
-        when(securityService.getUserEmail("Bearer " + TOKEN_VALUE)).thenReturn(USER_EMAIL);
-        when(shareesRepository.findByShareeEmailIgnoreCase(USER_EMAIL)).thenReturn(Collections.emptyList());
-
         boolean result = permissionEvaluator.hasPermission(authentication, segment, "READ");
 
         assertThat(result).isFalse();
@@ -153,14 +143,7 @@ class PermissionEvaluatorImplTest {
             .hearingRecording(requestedRecording)
             .build();
 
-        HearingRecording differentRecording = HearingRecording.builder().id(UUID.randomUUID()).build();
-        HearingRecordingSharee sharee = HearingRecordingSharee.builder()
-            .hearingRecording(differentRecording)
-            .shareeEmail(USER_EMAIL)
-            .build();
-
-        when(securityService.getUserEmail("Bearer " + TOKEN_VALUE)).thenReturn(USER_EMAIL);
-        when(shareesRepository.findByShareeEmailIgnoreCase(USER_EMAIL)).thenReturn(List.of(sharee));
+        when(shareesRepository.existsByShareeEmailIgnoreCaseAndHearingRecordingId(any(), any())).thenReturn(false);
 
         boolean result = permissionEvaluator.hasPermission(authentication, segment, "READ");
 

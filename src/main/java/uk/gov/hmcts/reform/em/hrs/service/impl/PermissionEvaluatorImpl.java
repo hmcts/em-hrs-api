@@ -11,17 +11,13 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 import uk.gov.hmcts.reform.em.hrs.domain.AuditActions;
-import uk.gov.hmcts.reform.em.hrs.domain.HearingRecording;
 import uk.gov.hmcts.reform.em.hrs.domain.HearingRecordingSegment;
-import uk.gov.hmcts.reform.em.hrs.domain.HearingRecordingSharee;
 import uk.gov.hmcts.reform.em.hrs.repository.ShareesRepository;
 import uk.gov.hmcts.reform.em.hrs.service.AuditEntryService;
 import uk.gov.hmcts.reform.em.hrs.service.SecurityService;
 
 import java.io.Serializable;
 import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
 
 import static org.springframework.util.CollectionUtils.isEmpty;
 
@@ -57,34 +53,16 @@ public class PermissionEvaluatorImpl implements PermissionEvaluator {
 
         var userInfo = securityService.getUserInfo(token);
 
-        if (!isEmpty(userInfo.getRoles())) {
-            Optional<String> userRole = userInfo.getRoles().stream()
-                .filter(role -> allowedRoles.contains(role))
-                .findFirst();
-            if (userRole.isPresent()) {
-                LOGGER.info("User granted access with allowed role ({})", userRole);
-                return true;
-            }
+        if (!isEmpty(userInfo.getRoles())
+                && userInfo.getRoles().stream().anyMatch(allowedRoles::contains)) {
+            LOGGER.info("User granted access with allowed role");
+            return true;
         }
 
         if (segment instanceof HearingRecordingSegment hrSegment) {
-            HearingRecording hr = hrSegment.getHearingRecording();
-            UUID recordingId = hr.getId();
-            String shareeEmail = securityService.getUserEmail(token);
-            List<HearingRecordingSharee> sharedRecordings = shareesRepository.findByShareeEmailIgnoreCase(shareeEmail);
-            LOGGER.atInfo()
-                .setMessage("Recordings that are shared with the user are ({})")
-                .addArgument(() -> sharedRecordings.stream()
-                    .map(sharedRecording -> sharedRecording.getHearingRecording().getCaseRef())
-                    .toList())
-                .log();
-            if (!isEmpty(sharedRecordings)) {
-                Optional<HearingRecordingSharee> hearingRecording = sharedRecordings.stream()
-                    .filter(sharedRecording -> sharedRecording.getHearingRecording().getId().equals(recordingId))
-                    .findFirst();
-                if (hearingRecording.isPresent()) {
-                    return true;
-                }
+            if (shareesRepository.existsByShareeEmailIgnoreCaseAndHearingRecordingId(
+                    userInfo.getSub(), hrSegment.getHearingRecording().getId())) {
+                return true;
             }
             auditEntryService.createAndSaveEntry(hrSegment, AuditActions.USER_DOWNLOAD_UNAUTHORIZED);
         }
